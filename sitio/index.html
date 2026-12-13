@@ -90,6 +90,11 @@ input,dialog select{width:100%;min-width:0;background:var(--bg);color:var(--ink)
 .pk{display:flex;gap:8px;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .dot{flex:none;width:11px;height:11px;border-radius:50%;background:var(--b-media)}.dot.alta{background:var(--b-alta)}.dot.baja{background:var(--b-baja)}
 .pk div{min-width:0}.pk small{display:block;color:var(--mute)}.pk.done strong{text-decoration:line-through;color:var(--mute)}
+.day{height:104px}.badge{width:27px;height:27px;margin-top:3px}
+.cc{position:relative;margin-top:2px;font-size:10px;font-weight:700;line-height:14px;background:#7b55c7;color:#fff;border-radius:7px;padding:0 4px;white-space:nowrap}
+.sec{margin:14px 0 6px;font-size:15px}.ct{display:flex;gap:10px;align-items:baseline;padding:10px;border-radius:16px;background:#f1ebfc;margin-bottom:8px;overflow-wrap:anywhere}
+.ct b{color:#6238b0;font-variant-numeric:tabular-nums}.ct div{min-width:0}.ct small{display:block;color:var(--mute)}
+.ag{display:block;text-align:center;margin-top:10px;color:#6238b0;font-weight:700}
 .status{font-size:12px;color:var(--mute);text-align:center}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -165,7 +170,11 @@ async function load(){
   if(!sb)return;
   const{data,error}=await sb.from('planificame_tareas').select('*').order('fecha').limit(5000);
   if(error){$('status').textContent='No se pudieron leer las tareas. Revisa tu conexión.';return}
-  tasks=data.map(row2task);$('status').textContent='Tareas sincronizadas.';render();
+  tasks=data.map(row2task);
+  const desde=new Date();desde.setFullYear(desde.getFullYear()-1);
+  const ag=await sb.from('citas_agenda').select('id,nombre,fecha,tratamiento,realizada').gte('fecha',iso(desde)).order('fecha').limit(5000);
+  if(!ag.error)citas=ag.data;
+  $('status').textContent=ag.error?'Tareas sincronizadas. No se pudieron leer las citas.':'Tareas y citas sincronizadas.';render();
 }
 async function save(t){
   tasks=tasks.filter(x=>x.id!==t.id).concat(t);render();
@@ -193,13 +202,14 @@ function render(){
   for(let i=0;i<total;i++){
     const d=new Date(y,m,1-offset+i),k=iso(d),l=list.filter(t=>t.date===k),all=l.length&&l.every(t=>t.done);
     cells.push(el('button',{className:'day'+(d.getMonth()!==m?' out':'')+(k===today()?' today':'')+(k===sel?' sel':''),
-      'aria-label':`${d.toLocaleDateString('es',{day:'numeric',month:'long'})}: ${l.length?l.length+' tareas, '+pct(l)+'% realizado':'sin tareas'}`,
+      'aria-label':`${d.toLocaleDateString('es',{day:'numeric',month:'long'})}: ${l.length?l.length+' tareas, '+pct(l)+'% realizado':'sin tareas'}`+(citasDe(k).length?', '+nCitas(citasDe(k).length):''),
       onpointerdown:e=>{held=false;holdX=e.clientX;holdY=e.clientY;stopHold();holdT=setTimeout(()=>{held=true;peek(k)},450)},
       onpointermove:e=>{if(Math.hypot(e.clientX-holdX,e.clientY-holdY)>10)stopHold()},
       onpointerup:stopHold,onpointercancel:stopHold,onpointerleave:stopHold,oncontextmenu:e=>e.preventDefault(),
       onclick:()=>{if(held){held=false;return}sel=k;if(d.getMonth()!==m)cur=new Date(d.getFullYear(),d.getMonth(),1);openDay()}},
       el('span',{className:'lv',style:`height:${pct(l)}%`}),el('span',{className:'n',text:d.getDate()}),
       l.length?el('span',{className:'badge '+(all?'ok':l.filter(t=>!t.done).sort((a,b)=>order[a.prio]-order[b.prio])[0].prio),text:all?'✓':'!?'}):null,
+      citasDe(k).length?el('span',{className:'cc',text:nCitas(citasDe(k).length)}):null,
       l.length?el('span',{className:'dp',text:pct(l)+'%'}):null));
   }
   $('cal').replaceChildren(...cells);
@@ -208,9 +218,14 @@ function render(){
     el('div',{className:'phead'},el('h2',{text:parse(sel).toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long'})}),day.length?el('span',{className:'pct',text:pct(day)+'%'}):null),
     day.length?el('div',{className:'bar'},el('i',{style:`width:${pct(day)}%`})):null,
     day.length?el('ul',{},...day.map(row)):el('p',{className:'empty',text:'No hay tareas este día.'}),
+    ...(citasDe(sel).length?[el('h3',{className:'sec',text:'Citas de la Agenda'}),...citasDe(sel).map(citaRow),el('a',{className:'ag',href:'https://exquisite-baklava-ce4411.netlify.app',target:'_blank',rel:'noopener',text:'Abrir la Agenda'})]:[]),
     el('button',{className:'add',text:'+ Agregar tarea',onclick:choose}),
     tasks.some(t=>t.ejemplo)?el('button',{className:'link',text:'Borrar las tareas de ejemplo',onclick:()=>tasks.filter(t=>t.ejemplo).forEach(t=>remove(t.id))}):null].filter(Boolean));
 }
+let citas=[];
+const citasDe=k=>citas.filter(c=>c.fecha.startsWith(k)).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+const citaRow=c=>el('div',{className:'ct'},el('b',{text:c.fecha.slice(11,16)}),el('div',{},el('strong',{text:c.nombre}),el('small',{text:(c.tratamiento||'Sin tratamiento')+(c.realizada?' · realizada':'')})));
+const nCitas=n=>n+(n===1?' cita':' citas');
 let holdT=0,held=false,holdX=0,holdY=0,peekAt=0;
 const stopHold=()=>clearTimeout(holdT);
 function peek(k){
@@ -218,6 +233,7 @@ function peek(k){
   d.replaceChildren(el('h3',{text:parse(k).toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long'})}),
     l.length?el('p',{className:'meta',text:pct(l)+'% realizado'}):el('p',{className:'empty',text:'No hay tareas este día.'}),
     ...l.map(t=>el('div',{className:'pk'+(t.done?' done':'')},el('span',{className:'dot '+t.prio}),el('div',{},el('strong',{text:t.title}),el('small',{text:(t.start?t.start+' – '+t.end:'Falta el horario')+' · prioridad '+t.prio+(t.done?' · realizada':'')})))),
+    ...(citasDe(k).length?[el('h3',{className:'sec',text:'Citas'}),...citasDe(k).map(citaRow)]:[]),
     el('div',{className:'row',style:'margin-top:14px'},el('button',{text:'Cerrar',onclick:()=>d.close()}),el('button',{className:'ok',text:'Abrir día',onclick:()=>{d.close();sel=k;openDay()}})));
   peekAt=Date.now();if(!d.open)d.showModal();
 }
@@ -302,7 +318,7 @@ async function enter(session){
   me=mine.persona;data.forEach(u=>names[u.persona]=u.nombre);
   $('login').hidden=true;$('app').hidden=false;
   await load();
-  if(!channel)channel=sb.channel('pm').on('postgres_changes',{event:'*',schema:'public',table:'planificame_tareas'},load).subscribe();
+  if(!channel)channel=sb.channel('pm').on('postgres_changes',{event:'*',schema:'public',table:'planificame_tareas'},load).on('postgres_changes',{event:'*',schema:'public',table:'citas_agenda'},load).subscribe();
   if(/^\d{4}-\d{2}-\d{2}$/.test(wantDay||'')){sel=wantDay;cur=parse(sel);cur.setDate(1);openDay();wantDay=null}
   else if(wantNew){wantNew=false;choose()}
 }
@@ -310,7 +326,7 @@ $('lf').onsubmit=async e=>{e.preventDefault();$('le').textContent='Entrando…';
   const{data,error}=await sb.auth.signInWithPassword({email:$('lc').value.trim(),password:$('lp').value});
   if(error)return $('le').textContent='Correo o contraseña incorrectos, o no hay internet.';
   $('lp').value='';enter(data.session)};
-$('bOut').onclick=async()=>{await sb.auth.signOut();tasks=[];showLogin()};
+$('bOut').onclick=async()=>{await sb.auth.signOut();tasks=[];citas=[];showLogin()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('app').hidden)load()});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 (async()=>{
