@@ -95,6 +95,8 @@ input,dialog select{width:100%;min-width:0;background:var(--bg);color:var(--ink)
 .sec{margin:14px 0 6px;font-size:15px}.ct{display:flex;gap:10px;align-items:baseline;padding:10px;border-radius:16px;background:#f1ebfc;margin-bottom:8px;overflow-wrap:anywhere}
 .ct b{color:#6238b0;font-variant-numeric:tabular-nums}.ct div{min-width:0}.ct small{display:block;color:var(--mute)}
 .ag{display:block;text-align:center;margin-top:10px;color:#6238b0;font-weight:700}
+.face{position:relative;margin-top:3px;font-size:25px;line-height:28px}
+.mood{display:flex;align-items:center;gap:10px;margin:10px 0 0;font-weight:700}.mood span:first-child{font-size:40px;line-height:1}
 .status{font-size:12px;color:var(--mute);text-align:center}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -208,6 +210,7 @@ function render(){
       onpointerup:stopHold,onpointercancel:stopHold,onpointerleave:stopHold,oncontextmenu:e=>e.preventDefault(),
       onclick:()=>{if(held){held=false;return}sel=k;if(d.getMonth()!==m)cur=new Date(d.getFullYear(),d.getMonth(),1);openDay()}},
       el('span',{className:'lv',style:`height:${pct(l)}%`}),el('span',{className:'n',text:d.getDate()}),
+      carita(k,l)?el('span',{className:'face',text:carita(k,l)[0]}):
       l.length?el('span',{className:'badge '+(all?'ok':l.filter(t=>!t.done).sort((a,b)=>order[a.prio]-order[b.prio])[0].prio),text:all?'✓':'!?'}):null,
       citasDe(k).length?el('span',{className:'cc',text:nCitas(citasDe(k).length)}):null,
       l.length?el('span',{className:'dp',text:pct(l)+'%'}):null));
@@ -217,6 +220,7 @@ function render(){
   $('panel').replaceChildren(...[
     el('div',{className:'phead'},el('h2',{text:parse(sel).toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long'})}),day.length?el('span',{className:'pct',text:pct(day)+'%'}):null),
     day.length?el('div',{className:'bar'},el('i',{style:`width:${pct(day)}%`})):null,
+    moodRow(sel,day),
     day.length?el('ul',{},...day.map(row)):el('p',{className:'empty',text:'No hay tareas este día.'}),
     ...(citasDe(sel).length?[el('h3',{className:'sec',text:'Citas de la Agenda'}),...citasDe(sel).map(citaRow),el('a',{className:'ag',href:'https://exquisite-baklava-ce4411.netlify.app',target:'_blank',rel:'noopener',text:'Abrir la Agenda'})]:[]),
     el('button',{className:'add',text:'+ Agregar tarea',onclick:choose}),
@@ -226,12 +230,21 @@ let citas=[];
 const citasDe=k=>citas.filter(c=>c.fecha.startsWith(k)).sort((a,b)=>a.fecha.localeCompare(b.fecha));
 const citaRow=c=>el('div',{className:'ct'},el('b',{text:c.fecha.slice(11,16)}),el('div',{},el('strong',{text:c.nombre}),el('small',{text:(c.tratamiento||'Sin tratamiento')+(c.realizada?' · realizada':'')})));
 const nCitas=n=>n+(n===1?' cita':' citas');
+// Carita del día: aparece cuando el día termina (días pasados; hoy desde las 21:00 o al llegar al 100%)
+function carita(k,l){
+  if(!l.length)return null;
+  const p=pct(l);
+  if(!(k<today()||(k===today()&&(p===100||new Date().getHours()>=21))))return null;
+  return p===100?['😄','¡Todo cumplido!']:p>=75?['🙂','Muy bien, casi todo.']:p>=50?['😐','Vas a medias.']:p>0?['😟','Faltó bastante.']:['😠','No se hizo nada.'];
+}
+const moodRow=(k,l)=>{const c=carita(k,l);return c?el('p',{className:'mood'},el('span',{text:c[0]}),el('span',{text:c[1]})):null};
 let holdT=0,held=false,holdX=0,holdY=0,peekAt=0;
 const stopHold=()=>clearTimeout(holdT);
 function peek(k){
   const d=$('peek'),l=visible().filter(t=>t.date===k).sort(sortT);
   d.replaceChildren(el('h3',{text:parse(k).toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long'})}),
     l.length?el('p',{className:'meta',text:pct(l)+'% realizado'}):el('p',{className:'empty',text:'No hay tareas este día.'}),
+    ...[moodRow(k,l)].filter(Boolean),
     ...l.map(t=>el('div',{className:'pk'+(t.done?' done':'')},el('span',{className:'dot '+t.prio}),el('div',{},el('strong',{text:t.title}),el('small',{text:(t.start?t.start+' – '+t.end:'Falta el horario')+' · prioridad '+t.prio+(t.done?' · realizada':'')})))),
     ...(citasDe(k).length?[el('h3',{className:'sec',text:'Citas'}),...citasDe(k).map(citaRow)]:[]),
     el('div',{className:'row',style:'margin-top:14px'},el('button',{text:'Cerrar',onclick:()=>d.close()}),el('button',{className:'ok',text:'Abrir día',onclick:()=>{d.close();sel=k;openDay()}})));
