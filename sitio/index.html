@@ -77,7 +77,9 @@ dialog{border:0;border-radius:22px;background:var(--card);color:var(--ink);paddi
 dialog::backdrop{background:rgba(50,28,15,.45)}
 form{display:grid;gap:12px}
 label{display:grid;gap:4px;font-size:13px;font-weight:700;color:var(--mute);min-width:0}
-input,dialog select{width:100%;min-width:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:16px}
+input,textarea,dialog select{width:100%;min-width:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:16px}
+.notes{resize:vertical;min-height:84px;line-height:1.4;font-family:inherit;width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:16px}
+.obs{display:block;color:var(--mute);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:2px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .row button{padding:10px 16px;font-weight:700;background:var(--bg)}
@@ -166,8 +168,8 @@ const order={alta:0,media:1,baja:2};
 const sortT=(a,b)=>(a.start||'99').localeCompare(b.start||'99')||order[a.prio]-order[b.prio];
 const fail=()=>{$('status').textContent='No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.'};
 
-const row2task=r=>({id:r.id,title:r.titulo,date:r.fecha,start:r.inicio||'',end:r.fin||'',prio:r.prioridad,owner:r.para,from:r.de,done:r.hecha});
-const task2row=t=>({id:t.id,titulo:t.title,fecha:t.date,inicio:t.start,fin:t.end,prioridad:t.prio,para:t.owner,de:t.from,hecha:!!t.done});
+const row2task=r=>({id:r.id,title:r.titulo,date:r.fecha,start:r.inicio||'',end:r.fin||'',prio:r.prioridad,owner:r.para,from:r.de,done:r.hecha,notes:r.observaciones||''});
+const task2row=t=>({id:t.id,titulo:t.title,fecha:t.date,inicio:t.start,fin:t.end,prioridad:t.prio,para:t.owner,de:t.from,hecha:!!t.done,observaciones:t.notes||''});
 async function load(){
   if(!sb)return;
   const{data,error}=await sb.from('planificame_tareas').select('*').order('fecha').limit(5000);
@@ -180,7 +182,8 @@ async function load(){
 }
 async function save(t){
   tasks=tasks.filter(x=>x.id!==t.id).concat(t);render();
-  const{error}=await sb.from('planificame_tareas').upsert(task2row(t));
+  let{error}=await sb.from('planificame_tareas').upsert(task2row(t));
+  if(error&&/observaciones/.test(error.message||'')){const{observaciones,...sin}=task2row(t);({error}=await sb.from('planificame_tareas').upsert(sin))}
   if(error){await load();fail()}else load()}
 async function remove(id){
   tasks=tasks.filter(x=>x.id!==id);render();
@@ -245,7 +248,7 @@ function peek(k){
   d.replaceChildren(el('h3',{text:parse(k).toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long'})}),
     l.length?el('p',{className:'meta',text:pct(l)+'% realizado'}):el('p',{className:'empty',text:'No hay tareas este día.'}),
     ...[moodRow(k,l)].filter(Boolean),
-    ...l.map(t=>el('div',{className:'pk'+(t.done?' done':'')},el('span',{className:'dot '+t.prio}),el('div',{},el('strong',{text:t.title}),el('small',{text:(t.start?t.start+' – '+t.end:'Falta el horario')+' · prioridad '+t.prio+(t.done?' · realizada':'')})))),
+    ...l.map(t=>el('div',{className:'pk'+(t.done?' done':'')},el('span',{className:'dot '+t.prio}),el('div',{},el('strong',{text:t.title}),t.notes?el('small',{text:t.notes.length>70?t.notes.slice(0,70)+'…':t.notes}):null,el('small',{text:(t.start?t.start+' – '+t.end:'Falta el horario')+' · prioridad '+t.prio+(t.done?' · realizada':'')})))),
     ...(citasDe(k).length?[el('h3',{className:'sec',text:'Citas'}),...citasDe(k).map(citaRow)]:[]),
     el('div',{className:'row',style:'margin-top:14px'},el('button',{text:'Cerrar',onclick:()=>d.close()}),el('button',{className:'ok',text:'Abrir día',onclick:()=>{d.close();sel=k;openDay()}})));
   peekAt=Date.now();if(!d.open)d.showModal();
@@ -257,6 +260,7 @@ function row(t){
   tick.textContent=t.done?'✓':'';
   return el('li',{className:t.done?'done':''},tick,el('button',{className:'body',onclick:()=>form(t)},
     el('strong',{text:t.title}),
+    t.notes?el('span',{className:'obs',text:t.notes.length>90?t.notes.slice(0,90)+'…':t.notes}):null,
     el('span',{className:'meta'},
       el('span',{className:t.start?'':'warn',text:t.start?`${t.start} – ${t.end}`:'Falta el horario'}),
       el('span',{className:'p '+t.prio,text:'● Prioridad '+t.prio}),
@@ -280,12 +284,14 @@ function form(t,owner){
   const end=el('input',{id:'fE',type:'time',value:t?.end||'',required:needs});
   const prio=el('select',{id:'fP'},...['alta','media','baja'].map(p=>el('option',{value:p,text:p[0].toUpperCase()+p.slice(1)})));
   prio.value=t?.prio||'media';
+  const notes=el('textarea',{id:'fO',className:'notes',maxLength:1000,rows:3,placeholder:'Detalles, recordatorios, lo que haga falta…'});
+  notes.value=t?.notes||'';
   const err=el('p',{className:'err'});
   const f=el('form',{onsubmit:e=>{e.preventDefault();
       if(!title.value.trim())return err.textContent='Escribe el nombre de la tarea.';
       if(!!start.value!==!!end.value)return err.textContent='Pon la hora de inicio y la de fin, o deja las dos vacías.';
       if(start.value&&end.value<=start.value)return err.textContent='La hora de fin debe ser después de la de inicio.';
-      const n={...(t||{}),id:t?.id||(Date.now().toString(36)+Math.random().toString(36).slice(2,7)),title:title.value.trim(),date:date.value,start:start.value,end:end.value,prio:prio.value,owner,from,done:!!t?.done&&!!start.value};
+      const n={...(t||{}),id:t?.id||(Date.now().toString(36)+Math.random().toString(36).slice(2,7)),title:title.value.trim(),date:date.value,start:start.value,end:end.value,prio:prio.value,notes:notes.value.trim(),owner,from,done:!!t?.done&&!!start.value};
       sel=n.date;cur=parse(sel);cur.setDate(1);view=owner===me?(view==='todas'?'todas':'mias'):(view==='todas'?'todas':'otro');
       close();save(n);render()}},
     el('h3',{text:(t?'Editar tarea':'Nueva tarea')+(sending?' para '+names[owner]:'')}),
@@ -293,6 +299,7 @@ function form(t,owner){
     el('label',{},'Fecha',date),
     el('div',{className:'two'},el('label',{},sending?'Desde (opcional)':'Desde',start),el('label',{},sending?'Hasta (opcional)':'Hasta',end)),
     el('label',{},'Prioridad',prio),
+    el('label',{},'Observaciones (opcional)',notes),
     sending?el('span',{className:'meta',text:names[owner]+' tendrá que poner el horario si lo dejas vacío.'}):null,
     err,
     el('div',{className:'row'},t?el('button',{type:'button',className:'del',text:'Eliminar',onclick:e=>{const b=e.target;if(b.dataset.sure){close();remove(t.id)}else{b.dataset.sure=1;b.textContent='Toca otra vez para eliminar'}}}):null,cancel(),el('button',{type:'submit',className:'ok',text:sending&&!t?'Enviar':'Guardar'})));
