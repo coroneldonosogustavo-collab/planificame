@@ -194,7 +194,7 @@ function render(){
   $('bToday').textContent=new Date().getDate();
   $('yo').textContent=names[me];
   $('seg').replaceChildren(...[['mias','Mis tareas'],['otro','De '+names[other()]],['todas','Todas']].map(([k,l])=>el('button',{text:l,'aria-pressed':String(view===k),onclick:()=>{view=k;render()}})));
-  const pend=tasks.filter(t=>t.owner===me&&!t.start&&!t.done);
+  const pend=tasks.filter(t=>t.owner===me&&(!t.start||!t.end)&&!t.done);
   $('note').hidden=!pend.length;
   if(pend.length){$('note').textContent='!? '+(pend.length===1?'Te enviaron 1 tarea sin horario. Toca para ponerlo.':`Tienes ${pend.length} tareas sin horario. Toca para ponerlo.`);$('note').onclick=()=>form(pend[0])}
   const y=cur.getFullYear(),m=cur.getMonth(),list=visible();
@@ -255,14 +255,14 @@ function peek(k){
 }
 $('peek').onclick=e=>{if(e.target===$('peek')&&Date.now()-peekAt>600)$('peek').close()};
 function row(t){
-  const mine=t.owner===me,locked=!mine||!t.start;
-  const tick=el('button',{className:'chk',disabled:locked,'aria-pressed':String(!!t.done),'aria-label':'Marcar como realizada: '+t.title,title:!mine?'Solo la marca quien la tiene':!t.start?'Primero ponle horario':'Realizada',onclick:()=>save({...t,done:!t.done})});
+  const mine=t.owner===me,incompleta=!t.start||!t.end,locked=!mine;
+  const tick=el('button',{className:'chk',disabled:locked,'aria-pressed':String(!!t.done),'aria-label':'Marcar como realizada: '+t.title,title:!mine?'Solo la marca quien la tiene':incompleta?'Primero completa el horario':'Realizada',onclick:()=>incompleta?form(t):save({...t,done:!t.done})});
   tick.textContent=t.done?'✓':'';
   return el('li',{className:t.done?'done':''},tick,el('button',{className:'body',onclick:()=>form(t)},
     el('strong',{text:t.title}),
     t.notes?el('span',{className:'obs',text:t.notes.length>90?t.notes.slice(0,90)+'…':t.notes}):null,
     el('span',{className:'meta'},
-      el('span',{className:t.start?'':'warn',text:t.start?`${t.start} – ${t.end}`:'Falta el horario'}),
+      el('span',{className:incompleta?'warn':'',text:incompleta?(t.start?`${t.start} – Falta la hora de fin`:'Falta el horario'):`${t.start} – ${t.end}`}),
       el('span',{className:'p '+t.prio,text:'● Prioridad '+t.prio}),
       t.owner!==t.from?el('span',{text:t.from===me?'Enviada a '+names[t.owner]:'De '+names[t.from]}):view==='todas'?el('span',{text:names[t.owner]}):null)));
 }
@@ -291,7 +291,7 @@ function form(t,owner){
       if(!title.value.trim())return err.textContent='Escribe el nombre de la tarea.';
       if(!!start.value!==!!end.value)return err.textContent='Pon la hora de inicio y la de fin, o deja las dos vacías.';
       if(start.value&&end.value<=start.value)return err.textContent='La hora de fin debe ser después de la de inicio.';
-      const n={...(t||{}),id:t?.id||(Date.now().toString(36)+Math.random().toString(36).slice(2,7)),title:title.value.trim(),date:date.value,start:start.value,end:end.value,prio:prio.value,notes:notes.value.trim(),owner,from,done:!!t?.done&&!!start.value};
+      const n={...(t||{}),id:t?.id||(Date.now().toString(36)+Math.random().toString(36).slice(2,7)),title:title.value.trim(),date:date.value,start:start.value,end:end.value,prio:prio.value,notes:notes.value.trim(),owner,from,done:!!t?.done&&!!start.value&&!!end.value};
       sel=n.date;cur=parse(sel);cur.setDate(1);view=owner===me?(view==='todas'?'todas':'mias'):(view==='todas'?'todas':'otro');
       close();save(n);render()}},
     el('h3',{text:(t?'Editar tarea':'Nueva tarea')+(sending?' para '+names[owner]:'')}),
